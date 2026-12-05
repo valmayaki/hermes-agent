@@ -10,6 +10,7 @@ import pytest
 
 from agent.agent_runtime_helpers import _apply_primary_runtime_fields, copy_reasoning_content_for_api
 from agent.message_sanitization import apply_reasoning_content_policy, normalize_replay_keys, reasoning_replay_route
+from agent.transports.chat_completions import ChatCompletionsTransport
 from run_agent import AIAgent
 
 GATEWAY = "https://gateway.example.com:11406/v1"
@@ -112,3 +113,35 @@ def test_primary_runtime_restore_brings_the_setting_back():
           "api_key": "x", "client_kwargs": {}, "reasoning_replay_keys": frozenset({"reasoning", "reasoning_content"})}
     _apply_primary_runtime_fields(agent, rt)
     assert agent._reasoning_replay_keys == frozenset({"reasoning", "reasoning_content"})
+
+
+# The wire conversion strips every reasoning key its route does not read; it must honour the setting too,
+# or the keys the policy added are removed again before the request leaves (seen live on v0.23.6-eager.3).
+BOTH = frozenset({"reasoning", "reasoning_content"})
+WIRE_TURN = {"role": "assistant", "content": "", "reasoning": "plan", "reasoning_content": "plan",
+             "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "t", "arguments": "{}"}}]}
+
+
+def _wire_keys(provider, base_url, replay_keys=None):
+    out = ChatCompletionsTransport().convert_messages([dict(WIRE_TURN)], model="m", base_url=base_url,
+                                                      provider=provider, replay_keys=replay_keys)
+    return {k for k in ("reasoning", "reasoning_content") if k in out[0]}
+
+
+def test_wire_conversion_keeps_the_named_keys():
+    assert _wire_keys("custom", GATEWAY, BOTH) == {"reasoning", "reasoning_content"}
+
+
+def test_wire_conversion_without_the_setting_keeps_the_automatic_choice():
+    assert _wire_keys("custom", GATEWAY) == {"reasoning_content"}
+
+
+def test_wire_conversion_on_a_strict_route_ignores_the_setting():
+    assert _wire_keys("mistral", "https://api.mistral.ai/v1", BOTH) == set()
+
+
+def test_build_kwargs_carries_the_setting_to_the_wire():
+    kwargs = ChatCompletionsTransport().build_kwargs(
+        model="m", messages=[{"role": "user", "content": "hi"}, dict(WIRE_TURN)], base_url=GATEWAY,
+        provider_name="custom", reasoning_replay_keys=BOTH)
+    assert {k for k in ("reasoning", "reasoning_content") if k in kwargs["messages"][1]} == {"reasoning", "reasoning_content"}
