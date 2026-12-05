@@ -184,12 +184,12 @@ class ReasoningParamsMixin:
 
         rejected = rejected_reasoning_carriers(self)
         key = (getattr(self, "api_mode", None), self.provider, self.model, getattr(self, "_base_url_lower", self.base_url),
-               self._reasoning_echo_opt_in(), rejected)
+               self._reasoning_echo_opt_in(), rejected, getattr(self, "_reasoning_replay_keys", None))
         cached = getattr(self, "_reasoning_route_cache", None)
         if cached is not None and cached[0] == key:
             return cached[1]
         route = reasoning_replay_route(key[0], self.provider, self.model, self.base_url,
-                                       echo_opt_in=key[4], rejected=rejected)
+                                       echo_opt_in=key[4], rejected=rejected, replay_keys=key[6])
         self._reasoning_route_cache = (key, route)
         return route
 
@@ -204,6 +204,19 @@ class ReasoningParamsMixin:
         gateways proxying DeepSeek/Kimi/MiMo that the host rules miss. Replay itself is on by default;
         fallback activation swaps the flag and ``restore_primary_runtime()`` restores it."""
         return bool(getattr(self, "_reasoning_echo_flag", False))
+
+    @staticmethod
+    def _read_reasoning_replay_keys_from_config() -> frozenset | None:
+        """``model.reasoning_replay_keys``: the keys replayed reasoning travels in (None: automatic choice)."""
+        try:
+            from hermes_cli.config import load_config_readonly
+            from agent.message_sanitization import normalize_replay_keys
+            return normalize_replay_keys((load_config_readonly().get("model") or {}).get("reasoning_replay_keys"))
+        except Exception as exc:  # health: allow BLE001 -- a config failure must fall back, not fail init
+            logging.getLogger("run_agent").warning(
+                "Agent configuration for model.reasoning_replay_keys could not be loaded (%s); "
+                "using the automatic reasoning key choice.", type(exc).__name__)
+            return None
 
     @staticmethod
     def _read_reasoning_echo_from_config() -> bool:
