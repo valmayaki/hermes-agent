@@ -274,6 +274,11 @@ DEFAULT_CONFIG = {
         # `reasoning_echo: true` on a `model:` or `fallback_providers:` entry for a custom gateway
         # proxying one of them. Strict providers (Mistral, Groq, Cerebras) never get the field.
         "reasoning_echo": False,
+        # Keys replayed reasoning travels in, replacing the automatic per-host choice: e.g.
+        # `[reasoning, reasoning_content]` for a gateway in front of Ollama (reads `reasoning`) and
+        # llama.cpp/Strata (read `reasoning_content`). Also valid on `fallback_providers:` entries.
+        # Empty = automatic. Strict providers (Mistral, Groq, Cerebras) still get no key.
+        "reasoning_replay_keys": [],
         # Turn liveness watchdog: a turn with no observable progress for `timeout_s` seconds is
         # logged, force-interrupted so the UI can retry, and its lease stops renewing so stale-turn
         # cleanup can reclaim the session even if the interrupt can't unwind a wedged frame.

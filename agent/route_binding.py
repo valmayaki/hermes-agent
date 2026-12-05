@@ -103,6 +103,8 @@ def bind_route_entry(agent: Any, entry: dict[str, Any], provider: str, model: st
     agent.base_url, agent.api_mode = base_url, api_mode
     # reasoning_content echo opt-in travels with the active provider; restore_primary_runtime reverts it.
     agent._reasoning_echo_flag = bool(entry.get("reasoning_echo", False))
+    from agent.message_sanitization import normalize_replay_keys
+    agent._reasoning_replay_keys = normalize_replay_keys(entry.get("reasoning_replay_keys"))
     if hasattr(agent, "_transport_cache"):
         agent._transport_cache.clear()
     reset_route_verdicts(agent)

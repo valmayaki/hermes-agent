@@ -531,6 +531,7 @@ __all__ = [
     "normalize_provider_tool_call_ids",
     "reapply_reasoning_echo",
     "reasoning_echo_family",
+    "normalize_replay_keys",
     "reasoning_replay_route",
     "record_reasoning_field_rejection",
     "rejected_reasoning_carriers",
@@ -685,6 +686,9 @@ _REASONING_ECHO_RULE_BY_FAMILY = {rule[0]: rule for rule in _REASONING_ECHO_RULE
 
 RC, R, RD = "reasoning_content", "reasoning", "reasoning_details"
 REASONING_CARRIERS = (RC, R, RD)
+# Keys a `reasoning_replay_keys` setting may name: the two plain-text carriers. `reasoning_details` is a
+# provider's own structured format, chosen by the route table, never by configuration.
+REPLAY_KEY_CHOICES = frozenset({RC, R})
 _ALL_CARRIERS = frozenset(REASONING_CARRIERS)
 _DEFAULT_CARRIERS = frozenset({RC})
 _LOCAL_CARRIERS = frozenset({RC, R})  # llama.cpp/SGLang read reasoning_content, vLLM/Ollama read reasoning
@@ -771,16 +775,32 @@ def _profile_declares_native_details(provider_lower: str) -> bool:
     return bool(getattr(get_provider_profile(provider_lower), "native_reasoning_details_type", None))
 
 
+def normalize_replay_keys(value: Any) -> frozenset | None:
+    """``reasoning_replay_keys`` from a ``model:`` / ``fallback_providers:`` entry -> the keys it names, or
+    ``None`` (automatic choice) when unset, empty, or naming no valid key. A string is one key; unknown names
+    are ignored."""
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, (list, tuple, set, frozenset)):
+        return None
+    keys = frozenset(str(v).strip().lower() for v in value if isinstance(v, str)) & REPLAY_KEY_CHOICES
+    return keys or None
+
+
 def reasoning_replay_route(
     api_mode: Any, provider: Any, model: Any, base_url: Any, *, echo_opt_in: bool = False,
-    rejected: Iterable[str] = (),
+    rejected: Iterable[str] = (), replay_keys: frozenset | None = None,
 ) -> ReasoningReplayRoute:
     """Replay decision for one route. Deterministic in its inputs, so the wire prefix is byte-stable
     across turns and changes only on a route switch or a recorded rejection (``rejected``)."""
     pad = bool(echo_opt_in) or needs_reasoning_echo(provider, model, base_url)
     if (api_mode or "chat_completions") != "chat_completions":
         return ReasoningReplayRoute(pad, None)
-    carriers = route_reasoning_carriers(provider, base_url) - frozenset(rejected)
+    carriers = route_reasoning_carriers(provider, base_url)
+    # A configured key set replaces the automatic choice, except on strict routes (no key at all).
+    if replay_keys and carriers:
+        carriers = frozenset(replay_keys)
+    carriers -= frozenset(rejected)
     # A strict route never gets a reasoning key, not even the must-echo pad.
     return ReasoningReplayRoute(pad and RC in carriers, carriers)
 

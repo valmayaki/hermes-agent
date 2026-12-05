@@ -40,6 +40,9 @@ def _make_fake_agent():
     # this test asserts on.
     agent._reasoning_echo_flag = False
     agent._read_reasoning_echo_from_config = lambda: False
+    # Same for reasoning_replay_keys, re-read on a switch next to reasoning_echo.
+    agent._reasoning_replay_keys = None
+    agent._read_reasoning_replay_keys_from_config = lambda: None
     return agent
 
 
